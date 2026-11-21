@@ -413,3 +413,7 @@ curl.exe -X POST http://localhost:8000/api/register -H "Accept: application/json
 ---
 
 _ធ្វើដោយ **MR. SOKHOM THANGCHENG** · 18/Nov/26_
+
+## PHPUnit / Artisan Test 
+- php artisan make:test RoleMiddlewareTest
+- php artisan test --filter=RoleMiddlewareTest

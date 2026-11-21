@@ -1,18 +1,62 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\PublicHomeController;
+use App\Http\Controllers\AdminUserController;
+use App\Http\Controllers\AuditLogController;
+use App\Http\Controllers\LibrarySettingController;
+use App\Http\Controllers\BookManagementController;
+use App\Http\Controllers\CirculationController;
+use App\Http\Controllers\StudentPortalController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-// Public
+/*
+|--------------------------------------------------------------------------
+| 1. Public Routes (មិនបាច់ Login / គ្មាន Token ក៏ហៅបាន)
+|--------------------------------------------------------------------------
+*/
 Route::post('/register', [AuthController::class, 'register']);
-Route::post('/login', [AuthController::class, 'login']);
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
+Route::get('/home/index', [PublicHomeController::class, 'index'])->middleware('throttle:60,1');
 
-// Needs header:  Authorization: Bearer <token>
+/*
+|--------------------------------------------------------------------------
+| 2. Protected Routes (ត្រូវការ Header: Authorization: Bearer <token>)
+|--------------------------------------------------------------------------
+*/
 Route::middleware('auth:sanctum')->group(function () {
+    // Routes រួមសម្រាប់គ្រប់ Role ដែលបាន Login រួច
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
     Route::get('/user', function (Request $request) {
         return $request->user();
+    });
+
+    // ----------------------------------------------------------------------
+    // Role 1: ADMIN តែប៉ុណ្ណោះ (URL: /api/admin/...)
+    // ----------------------------------------------------------------------
+    Route::middleware('role:admin')->prefix('admin')->group(function () {
+        Route::get('/users', [AdminUserController::class, 'index']);
+        Route::patch('/users/{user}/role', [AdminUserController::class, 'updateRole']);
+        Route::get('/audit-logs', [AuditLogController::class, 'index']);
+        Route::put('/settings', [LibrarySettingController::class, 'update']);
+    });
+
+    // ----------------------------------------------------------------------
+    // Role 2: ADMIN និង LIBRARIAN (URL: /api/staff/...)
+    // ----------------------------------------------------------------------
+    Route::middleware('role:admin,librarian')->prefix('staff')->group(function () {
+        Route::apiResource('/books', BookManagementController::class);
+        Route::post('/circulation/issue', [CirculationController::class, 'issue']);
+        Route::post('/circulation/return', [CirculationController::class, 'returnBook']);
+    });
+
+    // ----------------------------------------------------------------------
+    // Role 3: STUDENT តែប៉ុណ្ណោះ (URL: /api/student/...)
+    // ----------------------------------------------------------------------
+    Route::middleware('role:student')->prefix('student')->group(function () {
+        Route::get('/my-loans', [StudentPortalController::class, 'myLoans']);
+        Route::post('/reservations', [StudentPortalController::class, 'reserveBook']);
     });
 });
