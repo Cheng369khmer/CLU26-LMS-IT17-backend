@@ -7,97 +7,150 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Schema;
 
 class AuthController extends Controller
 {
-    /** POST /api/register */
+    /**
+     * ចុះឈ្មោះគណនីនិស្សិតថ្មី (POST /api/register)
+     */
     public function register(Request $request): JsonResponse
     {
-        // Request field names are unchanged (name, student_id) so the frontend does not need to change.
-        // Max lengths follow the new columns: users.full_name = 100, users.email = 150.
-        $data = $request->validate([
-            'name'       => ['required', 'string', 'min:2', 'max:100'],
+        $validated = $request->validate([
+            'name'       => ['required', 'string', 'min:2', 'max:150'],
             'email'      => ['required', 'email', 'max:150', 'unique:users,email'],
-            'student_id' => ['required', 'regex:/^[A-Za-z0-9-]{6,20}$/', 'unique:students,student_card_no'],
-            'phone'      => ['required', 'regex:/^0\d{8,9}$/'],
+            'student_id' => ['nullable', 'string', 'max:30'],
+            'phone'      => ['nullable', 'string', 'max:20'],
             'password'   => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
-        // `role_id` is never taken from the request: the database default (3) makes every new account a student.
-        // The user row and the student row are created together, or not at all.
-        DB::transaction(function () use ($data) {
-            $user = User::create([
-                'full_name'     => $data['name'],
-                'email'         => $data['email'],
-                'phone'         => $data['phone'],
-                'password_hash' => $data['password'], // hashed automatically by the User model cast
+        $user = DB::transaction(function () use ($validated) {
+            // ទាញយក ID របស់ Role 'student' ពីតារាង roles (Default = 3)
+            $studentRoleId = DB::table('roles')
+                ->where('name', 'student')
+                ->value('id') ?? 3;
+
+            $newUser = User::create([
+                'role_id'       => $studentRoleId,
+                'full_name'     => trim($validated['name']),
+                'email'         => strtolower(trim($validated['email'])),
+                'phone'         => $validated['phone'] ?? null,
+                'password_hash' => Hash::make($validated['password']),
+                'status'        => 'active',
             ]);
 
-            $user->student()->create([
-                'student_card_no' => $data['student_id'],
-            ]);
+            // ប្រសិនបើមានតារាង members សម្រាប់ផ្ទុកលេខកាតនិស្សិត (student_id)
+            if (!empty($validated['student_id']) && Schema::hasTable('members')) {
+                $memberData = ['user_id' => $newUser->id];
+                if (Schema::hasColumn('members', 'student_code')) {
+                    $memberData['student_code'] = strtoupper(trim($validated['student_id']));
+                } elseif (Schema::hasColumn('members', 'membership_number')) {
+                    $memberData['membership_number'] = strtoupper(trim($validated['student_id']));
+                }
+                if (Schema::hasColumn('members', 'created_at')) {
+                    $memberData['created_at'] = now();
+                    $memberData['updated_at'] = now();
+                }
+                DB::table('members')->insert($memberData);
+            }
+
+            return $newUser;
         });
 
-        return response()->json(['message' => 'Account created'], 201);
+        return response()->json([
+            'success' => true,
+            'message' => 'Account created successfully.',
+            'user'    => [
+                'id'    => $user->id,
+                'name'  => $user->full_name,
+                'email' => $user->email,
+                'role'  => 'student',
+            ],
+        ], 201);
     }
 
-    /** POST /api/login  ->  { token, user } */
+    /**
+     * ចូលប្រើប្រាស់ប្រព័ន្ធ និងបង្កើត Sanctum Token (POST /api/login)
+     */
     public function login(Request $request): JsonResponse
     {
-        $data = $request->validate([
+        $credentials = $request->validate([
             'email'    => ['required', 'email'],
             'password' => ['required', 'string'],
         ]);
 
-        $user = User::where('email', $data['email'])->first();
+        $user = User::where('email', strtolower(trim($credentials['email'])))->first();
 
-        if (! $user || ! Hash::check($data['password'], $user->password_hash)) {
-            throw ValidationException::withMessages([
-                'email' => ['Invalid credentials'],
-            ]);
+        // ១. ពិនិត្យអ៊ីមែល និងពាក្យសម្ងាត់ជាមួយ Column 'password_hash'
+        if (!$user || !Hash::check($credentials['password'], $user->password_hash)) {
+            if ($user) {
+                $user->increment('failed_logins');
+            }
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid email or password.',
+            ], 422);
         }
 
-        // Checked after the password, so a wrong password never reveals whether the account is locked.
+        // ២. ពិនិត្យស្ថានភាពគណនី (មិនឱ្យគណនី suspended ចូលប្រើ)
         if ($user->status !== 'active') {
-            throw ValidationException::withMessages([
-                'email' => ['This account is not active'],
-            ]);
+            return response()->json([
+                'success' => false,
+                'message' => 'Your account is suspended. Please contact the library administrator.',
+            ], 403);
         }
 
-        $user->forceFill(['last_login_at' => now()])->save();
+        // ៣. ទាញឈ្មោះ Role ('admin', 'librarian', 'student') ពីតារាង roles
+        $roleName = strtolower((string) (DB::table('roles')->where('id', $user->role_id)->value('name') ?? 'student'));
+
+        // ៤. បង្កើត Bearer Token ថ្មី និងកត់ត្រាម៉ោង Login ចុងក្រោយ
+        $token = $user->createToken('clu-lms-token')->plainTextToken;
+        $user->update([
+            'last_login_at' => now(),
+            'failed_logins' => 0,
+        ]);
 
         return response()->json([
-            'token' => $user->createToken('auth')->plainTextToken,
-            'user'  => $this->publicUser($user),
+            'success' => true,
+            'token'   => $token,
+            'user'    => [
+                'id'    => $user->id,
+                'name'  => $user->full_name,
+                'email' => $user->email,
+                'role'  => $roleName,
+            ],
         ]);
     }
 
-    /** POST /api/logout (needs Bearer token) */
-    public function logout(Request $request): JsonResponse
-    {
-        $request->user()->currentAccessToken()->delete();
-
-        return response()->json(['message' => 'Logged out']);
-    }
-
-    /** GET /api/me (needs Bearer token) */
+    /**
+     * ទាញព័ត៌មាន User ដែលកំពុង Login តាម Token (GET /api/me)
+     */
     public function me(Request $request): JsonResponse
     {
-        return response()->json(['user' => $this->publicUser($request->user())]);
+        $user = $request->user();
+        $roleName = strtolower((string) (DB::table('roles')->where('id', $user->role_id)->value('name') ?? 'student'));
+
+        return response()->json([
+            'success' => true,
+            'user'    => [
+                'id'    => $user->id,
+                'name'  => $user->full_name,
+                'email' => $user->email,
+                'role'  => $roleName,
+            ],
+        ]);
     }
 
-    private function publicUser(User $user): array
+    /**
+     * ចាកចេញពីប្រព័ន្ធ និងលុប Token បច្ចុប្បន្នចោល (POST /api/logout)
+     */
+    public function logout(Request $request): JsonResponse
     {
-        $user->loadMissing('role');
+        $request->user()?->currentAccessToken()?->delete();
 
-        // Same keys as before, so the frontend keeps working.
-        return [
-            'id'     => $user->id,
-            'name'   => $user->full_name,
-            'email'  => $user->email,
-            'role'   => $user->role?->name, // 'admin' | 'librarian' | 'student'
-            'avatar' => null,               // the new schema has no avatar column
-        ];
+        return response()->json([
+            'success' => true,
+            'message' => 'Logged out successfully.',
+        ]);
     }
 }
