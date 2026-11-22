@@ -417,3 +417,828 @@ _ធ្វើដោយ **MR. SOKHOM THANGCHENG** · 18/Nov/26_
 ## PHPUnit / Artisan Test 
 - php artisan make:test RoleMiddlewareTest
 - php artisan test --filter=RoleMiddlewareTest
+
+
+# LMS-CLU26 Backend – Complete Docs (Combined)
+
+> One file with everything for the backend repo `Cheng369khmer/CLU26-LMS-IT17-backend`.  
+> Owner: SOKHOM THANGCHENG · Last updated: 2026-11-22
+
+## Contents
+
+1. [Part 1: Overview and Conventions](#part-1-overview-and-conventions)
+2. [Part 2: Database Migrations](#part-2-database-migrations)
+3. [Part 3: Categories API](#part-3-categories-api)
+4. [Part 4: Physical Books Admin API](#part-4-physical-books-admin-api)
+5. [Part 5: Page Service API](#part-5-page-service-api)
+6. [Part 6: Git Push Commands](#part-6-git-push-commands)
+7. [Part 7: Update Log and Check for Updates](#part-7-update-log-and-check-for-updates)
+
+---
+
+## Part 1: Overview and Conventions
+
+| | |
+|---|---|
+| **Project** | LMS-CLU26 (CLU26-LMS-IT17) |
+| **Repo** | `Cheng369khmer/CLU26-LMS-IT17-backend` |
+| **Owner** | SOKHOM THANGCHENG |
+| **Last updated** | 2026-11-22 |
+
+> These docs are a spec + work log. Endpoints, JSON shapes and SQL are written
+> framework-neutral. Anything marked ⚙️ must be matched to the real stack
+> (router, ORM, migration tool).
+
+### Work list
+
+| # | Task | Doc | Status |
+|---|------|-----|--------|
+| 1 | Page Service – Dynamic API | [Part 5](#part-5-page-service-api) | [ ] |
+| 2 | Categories – Dynamic API (+ add more categories) | [Part 3](#part-3-categories-api) | [ ] |
+| 3 | Physical Books – Admin CRUD (+ add more books) | [Part 4](#part-4-physical-books-admin-api) | [ ] |
+| 4 | New database service migration tables | [Part 2](#part-2-database-migrations) | [ ] |
+| 5 | Git push commands | [Part 6](#part-6-git-push-commands) | – |
+| 6 | Update log + "check for updates" | [Part 7](#part-7-update-log-and-check-for-updates) | – |
+
+**Build order:** 4 (migrations) → 2 (categories) → 3 (books) → 1 (pages).
+Books depend on categories, so categories come first.
+
+### Roles (match the three portals)
+
+| Role | Portal branch | Access |
+|------|---------------|--------|
+| `admin` | `feature/admin-portal` | Full CRUD on pages, categories, books |
+| `librarian` | `feature/librarian-portal` | Read all, update book copies/status |
+| `student` | `feature/student-portal` | Read published pages, categories, books |
+
+### API conventions
+
+- Base path: `/api/v1`
+- Format: JSON, UTF-8
+- Auth: `Authorization: Bearer <token>` (admin routes live under `/admin/...`)
+- Success envelope: `{ "success": true, "data": ..., "message": "..." }`
+- Error envelope: `{ "success": false, "error": { "code": "...", "message": "...", "details": [] } }`
+- Pagination: `?page=1&limit=20` → response adds `meta: { page, limit, total, totalPages }`
+- Timestamps: ISO-8601 UTC (`2026-11-22T08:00:00Z`)
+
+### Common HTTP codes
+
+| Code | Meaning |
+|------|---------|
+| 200 / 201 / 204 | OK / Created / Deleted |
+| 400 | Validation error |
+| 401 / 403 | Not logged in / wrong role |
+| 404 | Not found |
+| 409 | Conflict (duplicate slug/ISBN, category still has books) |
+
+
+---
+
+## Part 2: Database Migrations
+
+Three new tables for the new services. **Run in this order** because `books`
+has a foreign key to `categories`.
+
+| Order | Table | Used by |
+|-------|-------|---------|
+| 1 | `categories` | Categories API |
+| 2 | `books` | Physical Books API |
+| 3 | `pages` | Page Service API |
+
+> SQL below is MySQL style. For PostgreSQL use `BIGSERIAL` instead of
+> `AUTO_INCREMENT`, `TIMESTAMPTZ` instead of `DATETIME`, and `JSONB` instead of
+> `JSON`. ⚙️ Translate it into your migration tool's syntax.
+
+### Suggested migration file names
+
+```
+YYYYMMDDHHMMSS_create_categories_table
+YYYYMMDDHHMMSS_create_books_table
+YYYYMMDDHHMMSS_create_pages_table
+```
+
+Example for today: `20261122090000_create_categories_table`.
+
+### 1. categories
+
+```sql
+CREATE TABLE categories (
+  id          BIGINT PRIMARY KEY AUTO_INCREMENT,
+  name        VARCHAR(100) NOT NULL,
+  slug        VARCHAR(120) NOT NULL,
+  description TEXT NULL,
+  image_url   VARCHAR(500) NULL,
+  sort_order  INT NOT NULL DEFAULT 0,
+  is_active   BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT uq_categories_name UNIQUE (name),
+  CONSTRAINT uq_categories_slug UNIQUE (slug)
+);
+```
+
+### 2. books
+
+```sql
+CREATE TABLE books (
+  id               BIGINT PRIMARY KEY AUTO_INCREMENT,
+  isbn             VARCHAR(20)  NOT NULL,
+  title            VARCHAR(255) NOT NULL,
+  author           VARCHAR(255) NOT NULL,
+  publisher        VARCHAR(255) NULL,
+  publish_year     SMALLINT NULL,
+  edition          VARCHAR(50)  NULL,
+  language         VARCHAR(10)  NOT NULL DEFAULT 'en',
+  category_id      BIGINT NOT NULL,
+  description      TEXT NULL,
+  cover_image_url  VARCHAR(500) NULL,
+  total_copies     INT NOT NULL DEFAULT 1,
+  available_copies INT NOT NULL DEFAULT 1,
+  shelf_location   VARCHAR(50) NULL,
+  status           VARCHAR(20) NOT NULL DEFAULT 'available',
+  created_by       BIGINT NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted_at       DATETIME NULL,
+  CONSTRAINT uq_books_isbn UNIQUE (isbn),
+  CONSTRAINT fk_books_category FOREIGN KEY (category_id)
+    REFERENCES categories(id) ON DELETE RESTRICT,
+  CONSTRAINT ck_books_copies CHECK (available_copies >= 0 AND available_copies <= total_copies),
+  CONSTRAINT ck_books_status CHECK (status IN ('available','unavailable','archived'))
+);
+
+CREATE INDEX idx_books_category ON books(category_id);
+CREATE INDEX idx_books_title    ON books(title);
+CREATE INDEX idx_books_author   ON books(author);
+```
+
+⚙️ `created_by` should point at your users/admins table – add the FK once you
+confirm its name.
+
+### 3. pages
+
+```sql
+CREATE TABLE pages (
+  id               BIGINT PRIMARY KEY AUTO_INCREMENT,
+  slug             VARCHAR(120) NOT NULL,
+  title            VARCHAR(200) NOT NULL,
+  meta_description VARCHAR(300) NULL,
+  content          JSON NOT NULL,
+  is_published     BOOLEAN NOT NULL DEFAULT FALSE,
+  sort_order       INT NOT NULL DEFAULT 0,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT uq_pages_slug UNIQUE (slug)
+);
+```
+
+### Rollback (reverse order)
+
+```sql
+DROP TABLE IF EXISTS pages;
+DROP TABLE IF EXISTS books;
+DROP TABLE IF EXISTS categories;
+```
+
+### Run migrations – by tool
+
+| Tool | Run | Rollback |
+|------|-----|----------|
+| Laravel | `php artisan migrate` | `php artisan migrate:rollback` |
+| Prisma | `npx prisma migrate dev --name add_lms_services` | `npx prisma migrate reset` (dev only) |
+| Sequelize | `npx sequelize-cli db:migrate` | `npx sequelize-cli db:migrate:undo` |
+| Knex | `npx knex migrate:latest` | `npx knex migrate:rollback` |
+| TypeORM | `npm run typeorm migration:run` | `npm run typeorm migration:revert` |
+| Django | `python manage.py migrate` | `python manage.py migrate <app> <previous>` |
+
+### Seed order
+
+1. `categories` (starter list in Part 3)
+2. `books` (needs category ids)
+3. `pages` (Home, About, Contact)
+
+### Safety checklist
+
+- [ ] Back up the database before migrating shared/production data
+- [ ] Run on a local DB first
+- [ ] Commit migration files in the same PR as the code that uses them
+- [ ] Never edit a migration that has already been pushed – add a new one
+- [ ] `.env` is not committed
+
+
+---
+
+## Part 3: Categories API
+
+Book categories managed by admin and read by every portal. Includes a **bulk
+add** endpoint for "add more categories".
+
+### Endpoints
+
+#### Read (admin, librarian, student)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/categories` | List. Query: `search`, `is_active`, `page`, `limit` |
+| GET | `/api/v1/categories/:id` | One category |
+| GET | `/api/v1/categories/:id/books` | Books in this category (paginated) |
+
+#### Admin only
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/v1/admin/categories` | Create one |
+| POST | `/api/v1/admin/categories/bulk` | Create many in one request |
+| PUT | `/api/v1/admin/categories/:id` | Update |
+| DELETE | `/api/v1/admin/categories/:id` | Delete (409 if it still has books) |
+
+### Request body
+
+```json
+{
+  "name": "Computer Science",
+  "description": "Programming, networks, databases, AI",
+  "image_url": "",
+  "sort_order": 1,
+  "is_active": true
+}
+```
+
+`slug` is generated from `name` (`computer-science`) – client does not send it.
+
+#### Bulk body
+
+```json
+{
+  "categories": [
+    { "name": "Mathematics" },
+    { "name": "Khmer Literature" },
+    { "name": "History" }
+  ]
+}
+```
+
+Bulk behavior: run in **one transaction**. If any item is invalid or duplicate,
+reject the whole request with 400/409 and list which index failed:
+
+```json
+{ "success": false, "error": { "code": "VALIDATION", "message": "Bulk create failed",
+  "details": [ { "index": 1, "field": "name", "message": "Already exists" } ] } }
+```
+
+### Response example – `GET /api/v1/categories`
+
+```json
+{
+  "success": true,
+  "data": [
+    { "id": 1, "name": "Computer Science", "slug": "computer-science",
+      "book_count": 12, "is_active": true }
+  ],
+  "meta": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
+}
+```
+
+`book_count` is computed (count of non-deleted books), not stored.
+
+### Validation rules
+
+- `name`: required, 2–100 chars, unique (case-insensitive)
+- `slug`: auto, unique
+- Delete: if `book_count > 0` → **409** `CATEGORY_HAS_BOOKS`
+- Students/librarians only see `is_active = true` categories
+
+### Starter seed (suggested)
+
+Computer Science · Mathematics · Science · Business · Law · History ·
+Literature · Khmer Literature · Languages & Education · Arts · Religion &
+Philosophy · General Reference
+
+### Test with curl
+
+```bash
+BASE=http://localhost:3000/api/v1
+TOKEN="<admin-token>"
+
+curl -X POST $BASE/admin/categories/bulk \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"categories":[{"name":"Mathematics"},{"name":"History"}]}'
+
+curl "$BASE/categories?search=math"
+curl -X DELETE $BASE/admin/categories/1 -H "Authorization: Bearer $TOKEN"
+```
+
+### Done checklist
+
+- [ ] `categories` table migrated
+- [ ] List with search + pagination
+- [ ] Create / update / delete (admin)
+- [ ] Bulk create in a transaction
+- [ ] 409 when deleting a category that has books
+- [ ] Seed data loaded
+
+
+---
+
+## Part 4: Physical Books Admin API
+
+Physical (printed) books held in the library. Admin can add, edit, delete and
+bulk-add books; librarian can adjust stock; students can browse.
+
+### Permission matrix
+
+| Action | admin | librarian | student |
+|--------|:-----:|:---------:|:-------:|
+| List / view books | ✅ | ✅ | ✅ |
+| Create / bulk create | ✅ | ❌ | ❌ |
+| Update details | ✅ | ❌ | ❌ |
+| Adjust copies / status | ✅ | ✅ | ❌ |
+| Delete | ✅ | ❌ | ❌ |
+
+### Endpoints
+
+#### Read
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/books` | List. Query: `search`, `category_id`, `status`, `page`, `limit`, `sort` |
+| GET | `/api/v1/books/:id` | One book with its category |
+
+`search` matches `title`, `author`, `isbn`. `sort` examples: `title`, `-created_at`.
+
+#### Admin / librarian
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| POST | `/api/v1/admin/books` | admin | Create one book |
+| POST | `/api/v1/admin/books/bulk` | admin | Create many (one transaction) |
+| PUT | `/api/v1/admin/books/:id` | admin | Update details |
+| PATCH | `/api/v1/admin/books/:id/copies` | admin, librarian | Adjust stock / status |
+| POST | `/api/v1/admin/books/:id/cover` | admin | Upload cover (multipart, optional) |
+| DELETE | `/api/v1/admin/books/:id` | admin | Soft delete |
+
+### Request body – create / update
+
+```json
+{
+  "isbn": "978-0-00-000000-0",
+  "title": "Introduction to Databases",
+  "author": "Sample Author",
+  "publisher": "Sample Publisher",
+  "publish_year": 2022,
+  "edition": "2nd",
+  "language": "en",
+  "category_id": 1,
+  "description": "Short summary of the book.",
+  "total_copies": 5,
+  "shelf_location": "A-03-12",
+  "cover_image_url": ""
+}
+```
+
+`available_copies` is **not** sent on create – it starts equal to `total_copies`.
+
+#### Adjust copies – `PATCH /admin/books/:id/copies`
+
+```json
+{ "total_copies": 8, "status": "available" }
+```
+
+#### Bulk body
+
+```json
+{
+  "books": [
+    { "isbn": "978-0-00-000001-7", "title": "Book One", "author": "Author A", "category_id": 1, "total_copies": 3 },
+    { "isbn": "978-0-00-000002-4", "title": "Book Two", "author": "Author B", "category_id": 2, "total_copies": 2 }
+  ]
+}
+```
+
+> ISBNs above are placeholders. Use the real ISBN from the book's back cover.
+
+Bulk rules are the same as categories: one transaction, all-or-nothing, error
+`details` lists the failing `index`.
+
+### Response example – `GET /api/v1/books/1`
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 1,
+    "isbn": "978-0-00-000000-0",
+    "title": "Introduction to Databases",
+    "author": "Sample Author",
+    "category": { "id": 1, "name": "Computer Science", "slug": "computer-science" },
+    "total_copies": 5,
+    "available_copies": 5,
+    "status": "available",
+    "shelf_location": "A-03-12"
+  }
+}
+```
+
+### Validation & business rules
+
+- `isbn`: required, unique, 10 or 13 digits (hyphens allowed, store normalized)
+- `title`, `author`: required, 1–255 chars
+- `category_id`: must exist and be active → else 400
+- `total_copies`: integer ≥ 0
+- `available_copies` must always satisfy `0 ≤ available ≤ total`
+- Lowering `total_copies` below the number currently borrowed → **409** `COPIES_IN_USE`
+- `status`: `available` · `unavailable` · `archived`
+- Delete is **soft** (`deleted_at`); refuse with **409** if the book has active loans
+- Auto: `status = unavailable` when `available_copies = 0` (optional)
+
+### Test with curl
+
+```bash
+BASE=http://localhost:3000/api/v1
+TOKEN="<admin-token>"
+
+curl -X POST $BASE/admin/books \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"isbn":"978-0-00-000000-0","title":"Intro to Databases","author":"Sample Author","category_id":1,"total_copies":5}'
+
+curl "$BASE/books?search=database&category_id=1&page=1&limit=10"
+
+curl -X PATCH $BASE/admin/books/1/copies \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"total_copies":8}'
+
+curl -X DELETE $BASE/admin/books/1 -H "Authorization: Bearer $TOKEN"
+```
+
+### Done checklist
+
+- [ ] `books` table migrated (FK → `categories`)
+- [ ] List with search, filter, sort, pagination
+- [ ] Create / update / soft delete (admin)
+- [ ] Bulk create in a transaction
+- [ ] Copies/status PATCH for librarian
+- [ ] Role guards match the permission matrix
+- [ ] Duplicate ISBN returns 409
+
+
+---
+
+## Part 5: Page Service API
+
+Serves content pages (Home, About, Contact, Rules, etc.) from the database so
+the frontend does not hard-code them. Admin edits a page → students see it
+immediately.
+
+> Assumption: "Page Service" = CMS-style dynamic pages. If you meant
+> pagination, see the pagination convention in Part 1 instead.
+
+### Endpoints
+
+#### Public (published pages only)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/pages` | List published pages (`slug`, `title`, `sort_order`) |
+| GET | `/api/v1/pages/:slug` | Full page with `content` sections |
+
+#### Admin
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/admin/pages` | List all pages incl. drafts |
+| POST | `/api/v1/admin/pages` | Create page |
+| PUT | `/api/v1/admin/pages/:id` | Update page |
+| PATCH | `/api/v1/admin/pages/:id/publish` | Body `{ "is_published": true }` |
+| DELETE | `/api/v1/admin/pages/:id` | Delete page |
+
+### Request body (create / update)
+
+```json
+{
+  "slug": "about-us",
+  "title": "About Us",
+  "meta_description": "About the CLU26 library",
+  "content": [
+    { "type": "hero", "title": "Welcome to CLU26 Library", "subtitle": "Read more, learn more", "image_url": "" },
+    { "type": "text", "body": "Our library has thousands of physical books." },
+    { "type": "book-list", "category_slug": "computer-science", "limit": 6 }
+  ],
+  "is_published": false,
+  "sort_order": 1
+}
+```
+
+#### Section types (contract with the frontend)
+
+| `type` | Fields |
+|--------|--------|
+| `hero` | `title`, `subtitle`, `image_url` |
+| `text` | `body` |
+| `book-list` | `category_slug`, `limit` |
+| `image` | `url`, `alt` |
+
+Unknown `type` → frontend must skip it, backend must reject it with 400.
+
+### Response example – `GET /api/v1/pages/about-us`
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 1,
+    "slug": "about-us",
+    "title": "About Us",
+    "content": [ { "type": "text", "body": "..." } ],
+    "is_published": true,
+    "updated_at": "2026-11-22T08:00:00Z"
+  }
+}
+```
+
+### Validation rules
+
+- `slug`: required, lowercase letters/numbers/hyphens, 2–120 chars, unique
+- `title`: required, 2–200 chars
+- `content`: required array, each item needs a valid `type`
+- Public routes must return **404** for unpublished pages (never leak drafts)
+
+### Test with curl
+
+```bash
+BASE=http://localhost:3000/api/v1
+TOKEN="<admin-token>"
+
+# create
+curl -X POST $BASE/admin/pages \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"slug":"about-us","title":"About Us","content":[{"type":"text","body":"Hello"}],"is_published":true}'
+
+# public read
+curl $BASE/pages/about-us
+
+# unpublish
+curl -X PATCH $BASE/admin/pages/1/publish \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"is_published":false}'
+```
+
+### Done checklist
+
+- [ ] `pages` table migrated
+- [ ] Public list + by-slug endpoints
+- [ ] Admin create / update / publish / delete
+- [ ] Draft pages hidden from public
+- [ ] Role guard: admin only on `/admin/pages`
+
+
+---
+
+## Part 6: Git Push Commands
+
+Repo: `https://github.com/Cheng369khmer/CLU26-LMS-IT17-backend.git`
+(private – you must be logged in with `gh auth login` or a Personal Access Token)
+
+Branch flow: `feature/*` → PR → `develop` → PR → `main`
+
+### 0. One-time setup
+
+```bash
+git config --global user.name  "Sokhom Thangcheng"
+git config --global user.email "your-email@example.com"
+
+cd CLU26-LMS-IT17-backend
+git remote -v
+# if no remote yet:
+git remote add origin https://github.com/Cheng369khmer/CLU26-LMS-IT17-backend.git
+```
+
+### 1. Before you start – get latest
+
+```bash
+git fetch --all --prune
+git checkout develop
+git pull origin develop
+```
+
+### 2. One branch per task – commit + push
+
+#### Task A – Database migrations
+
+```bash
+git checkout -b feature/db-migrations develop
+git add .
+git commit -m "feat(db): add categories, books and pages migration tables"
+git push -u origin feature/db-migrations
+```
+
+#### Task B – Categories API
+
+```bash
+git checkout -b feature/categories-api develop
+git add .
+git commit -m "feat(api): add dynamic categories API with bulk create"
+git push -u origin feature/categories-api
+```
+
+#### Task C – Physical Books admin CRUD
+
+```bash
+git checkout -b feature/books-admin-crud develop
+git add .
+git commit -m "feat(api): add physical books admin CRUD and bulk create"
+git push -u origin feature/books-admin-crud
+```
+
+#### Task D – Page Service
+
+```bash
+git checkout -b feature/page-service-api develop
+git add .
+git commit -m "feat(api): add dynamic page service API"
+git push -u origin feature/page-service-api
+```
+
+#### Docs only
+
+```bash
+git checkout -b docs/update-docs develop
+git add docs/
+git commit -m "docs: add API, migration and update docs"
+git push -u origin docs/update-docs
+```
+
+### 3. Next pushes on the same branch
+
+```bash
+git add .
+git commit -m "fix(api): <what you fixed>"
+git push
+```
+
+### 4. Open a Pull Request
+
+Browser: GitHub → **Pull requests → New** → base `develop`, compare your branch.
+
+GitHub CLI:
+
+```bash
+gh pr create --base develop --head feature/categories-api \
+  --title "feat(api): categories API" --body "See docs/API-CATEGORIES.md"
+```
+
+### 5. After merge – clean up
+
+```bash
+git checkout develop
+git pull origin develop
+git branch -d feature/categories-api
+git push origin --delete feature/categories-api
+```
+
+### 6. Release: develop → main
+
+```bash
+git checkout main
+git pull origin main
+git merge --no-ff develop -m "release: LMS-CLU26 backend update"
+git push origin main
+git tag -a v0.2.0 -m "Categories, books and pages APIs"
+git push origin v0.2.0
+```
+
+### 7. Push everything at once (first time / new repo)
+
+```bash
+git add .
+git commit -m "chore: initial backend push"
+git branch -M main
+git push -u origin main
+git checkout -b develop && git push -u origin develop
+```
+
+### Commit message prefixes
+
+| Prefix | Use for |
+|--------|---------|
+| `feat` | New feature |
+| `fix` | Bug fix |
+| `docs` | Markdown / docs |
+| `chore` | Config, tooling, sync |
+| `refactor` | Code change, same behavior |
+| `test` | Tests |
+
+### Troubleshooting
+
+| Problem | Fix |
+|---------|-----|
+| `rejected (non-fast-forward)` | `git pull --rebase origin <branch>` then `git push` |
+| `no upstream branch` | `git push -u origin <branch>` |
+| Auth failed / 403 | `gh auth login`, or use a PAT as the password |
+| Pushed a secret (`.env`) | Rotate the secret first, then remove it from history – don't just delete the file |
+| Merge conflict | Fix files → `git add .` → `git commit` |
+
+Avoid `git push --force`. If you rebased your own branch, use
+`git push --force-with-lease` and never on `main` or `develop`.
+
+
+---
+
+## Part 7: Update Log and Check for Updates
+
+Newest first. Copy the template at the bottom for each new update.
+
+---
+
+### 2026-11-22 – Dynamic APIs + migrations (SOKHOM THANGCHENG)
+
+**Added**
+- Page Service dynamic API (`/pages`, `/admin/pages`)
+- Categories dynamic API with bulk create
+- Physical Books admin CRUD with bulk create and stock PATCH
+- Migration tables: `categories`, `books`, `pages`
+
+**Changed**
+- _(fill in)_
+
+**Fixed**
+- _(fill in)_
+
+**Branches / PRs**
+- `feature/db-migrations`, `feature/categories-api`, `feature/books-admin-crud`, `feature/page-service-api`
+
+---
+
+### How to check for updates
+
+Run these before starting work and before every push.
+
+```bash
+# 1. What changed on GitHub?
+git fetch --all --prune
+git status -sb
+
+# 2. Am I behind / ahead of develop?
+git rev-list --left-right --count origin/develop...HEAD
+#   output "9  0" = 9 commits behind, 0 ahead
+
+# 3. See the new commits I don't have yet
+git log --oneline HEAD..origin/develop
+
+# 4. See which files they touched
+git diff --stat HEAD...origin/develop
+
+# 5. Bring them in
+git merge origin/develop
+```
+
+#### After pulling updates
+
+- [ ] Install dependencies (`npm install` / `composer install` / `pip install -r requirements.txt`)
+- [ ] Run new migrations (see Part 2)
+- [ ] Check `.env.example` for new variables
+- [ ] Start the server – no errors in the log
+- [ ] Smoke test:
+
+```bash
+BASE=http://localhost:3000/api/v1
+curl -s $BASE/categories | head -c 300
+curl -s "$BASE/books?limit=3" | head -c 300
+curl -s $BASE/pages | head -c 300
+```
+
+- [ ] Tests pass (`npm test` or equivalent)
+
+---
+
+### Optional updates (next ideas)
+
+| Idea | Why |
+|------|-----|
+| Swagger / OpenAPI docs | Frontend team can see endpoints without reading markdown |
+| Book cover upload to storage | Replace manual `cover_image_url` |
+| Audit log (who changed what) | Admin accountability |
+| Restore soft-deleted books | Undo mistakes |
+| CSV import for books | Faster than JSON bulk |
+| Rate limiting on public routes | Basic protection |
+| Automated tests for each endpoint | Safer merges |
+| Page versioning | Roll back a bad page edit |
+
+---
+
+### Template
+
+```markdown
+## YYYY-MM-DD – <title> (<name>)
+
+**Added**
+-
+
+**Changed**
+-
+
+**Fixed**
+-
+
+**Branches / PRs**
+-
+```
