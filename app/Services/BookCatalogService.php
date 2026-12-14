@@ -6,6 +6,7 @@ use App\Models\Book;
 use App\Models\Category;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -27,9 +28,7 @@ class BookCatalogService
                 $data['available_copies'] = $data['total_copies'];
             }
 
-            // ច្រោះយកតែ Column ដែលមានពិតប្រាកដក្នុងតារាង books នៃ MySQL
-            $validColumns = array_flip(Schema::getColumnListing('books'));
-            $cleanData = array_intersect_key($data, $validColumns);
+            $cleanData = $this->onlyBookColumns($data);
 
             $book = Book::create($cleanData);
 
@@ -57,9 +56,7 @@ class BookCatalogService
                 unset($data['cover_image']);
             }
 
-            // ច្រោះយកតែ Column ដែលមានពិតប្រាកដក្នុងតារាង books នៃ MySQL
-            $validColumns = array_flip(Schema::getColumnListing('books'));
-            $cleanData = array_intersect_key($data, $validColumns);
+            $cleanData = $this->onlyBookColumns($data);
 
             $book->update($cleanData);
 
@@ -178,6 +175,25 @@ class BookCatalogService
                 'name_km' => $nameKm !== '' ? $nameKm : $nameEn,
             ];
         });
+    }
+
+    /**
+     * ច្រោះយកតែ Column ដែលមានពិតប្រាកដក្នុងតារាង books នៃ MySQL។
+     * ប្រសិនបើមានតម្លៃណាមួយត្រូវបោះចោល (ព្រោះតារាងខ្វះ Column) នឹងកត់ត្រា Warning ក្នុង
+     * storage/logs/laravel.log ដើម្បីកុំឱ្យទិន្នន័យបាត់ស្ងាត់ៗ (ឧ. author, available_copies)។
+     */
+    private function onlyBookColumns(array $data): array
+    {
+        $validColumns = array_flip(Schema::getColumnListing('books'));
+        $dropped = array_keys(array_diff_key($data, $validColumns));
+
+        if ($dropped !== []) {
+            Log::warning('books table is missing columns; these values were NOT saved.', [
+                'columns' => $dropped,
+            ]);
+        }
+
+        return array_intersect_key($data, $validColumns);
     }
 
     /**
