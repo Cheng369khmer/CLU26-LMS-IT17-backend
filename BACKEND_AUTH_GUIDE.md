@@ -161,3 +161,27 @@ curl.exe http://127.0.0.1:8000/api/me -H "Accept: application/json" -H "Authoriz
 - ប្ដូរពាក្យសម្ងាត់ `admin12345` មុនដាក់ប្រើពិត
 - កុំ push `.env` និងឯកសារ `.sql` ដែលមាន hash password ទៅ GitHub Public
 - Role `admin` ត្រូវកំណត់ដោយ database ឬ seeder ប៉ុណ្ណោះ មិនមែនតាម API
+
+# Backend និង Database (clu26_lms_it17)
+
+កាលបរិច្ឆេទ៖ 2026-12-14
+
+## អ្វីដែលបានកែប្រែ
+
+មិនមានការកែ backend code ទេ។ មានតែ SQL script សម្រាប់ database ប៉ុណ្ណោះ។
+
+| Script | គោលបំណង | ស្ថានភាព |
+|---|---|---|
+| `demo_books.sql` | បន្ថែមសៀវភៅ Demo ២០ (`DEMO-001` ដល់ `DEMO-020`) | បានកែ `c.name` ទៅ `c.name_en`; ត្រូវបញ្ជាក់ថាបញ្ចូលបាន ២០ |
+| `demo_descriptions.sql` | បន្ថែម description ឱ្យសៀវភៅ Demo | មិនទាន់បញ្ជាក់ថាបានដំណើរការ |
+| SQL ដាក់ `cover_url` | រូបគម្របបណ្តោះអាសន្នពី placehold.co | មិនទាន់បញ្ជាក់ថាបានដំណើរការ |
+
+## Backlog
+
+- [ ] បញ្ជាក់ថាសៀវភៅ Demo ២០ និង description មានក្នុង database
+- [ ] ពិនិត្យ `book_copies` ព្រោះសៀវភៅ Demo អាចខ្ចីមិនបាន
+- [ ] ពិនិត្យថា API យករូបពី `cover_url` ឬ `cover_image`
+- [ ] Upload រូបគម្របពិតឱ្យសៀវភៅលេខ 1 ដល់ 6
+- [ ] ប្តូររូបសាកល្បង និង "Test Author" របស់សៀវភៅលេខ 7
+- [ ] បំពេញ `name_kh` ក្នុងតារាង `categories` (ឥឡូវ NULL)
+- [ ] លុបទិន្នន័យ Demo មុនប្រើប្រាស់ពិត៖ `DELETE FROM books WHERE isbn LIKE 'DEMO-%';`
