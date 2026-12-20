@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\PublicHomeController;
 use App\Http\Controllers\AdminUserController;
+use App\Http\Controllers\AdminPermissionController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\LibrarySettingController;
 use App\Http\Controllers\BookManagementController;
@@ -49,8 +50,16 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Role 1: ADMIN តែប៉ុណ្ណោះ
     Route::middleware('role:admin')->prefix('admin')->group(function () {
+        // គ្រប់គ្រងអ្នកប្រើប្រាស់ (role_id: 1 admin, 2 librarian, 3 student)
         Route::get('/users', [AdminUserController::class, 'index']);
-        Route::patch('/users/{user}/role', [AdminUserController::class, 'updateRole']);
+        Route::post('/users', [AdminUserController::class, 'store']);
+        Route::get('/users/{user}', [AdminUserController::class, 'show']);
+        Route::put('/users/{user}', [AdminUserController::class, 'update']);
+
+        // ម៉ាទ្រីសសិទ្ធិ (Role & Permission Matrix)
+        Route::get('/permissions', [AdminPermissionController::class, 'index']);
+        Route::put('/permissions', [AdminPermissionController::class, 'update']);
+
         Route::get('/audit-logs', [AuditLogController::class, 'index']);
         Route::put('/settings', [LibrarySettingController::class, 'update']);
     });
