@@ -9,6 +9,7 @@ use App\Http\Controllers\LibrarySettingController;
 use App\Http\Controllers\BookManagementController;
 use App\Http\Controllers\ServiceManagementController;
 use App\Http\Controllers\CirculationController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\StudentPortalController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -82,6 +83,10 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::post('/circulation/issue', [CirculationController::class, 'issue']);
         Route::post('/circulation/return', [CirculationController::class, 'returnBook']);
+
+        // របាយការណ៍ R1-R3 (មើល JSON + Export CSV)
+        Route::get('/reports/{code}', [ReportController::class, 'show'])->where('code', 'r1|r2|r3');
+        Route::get('/reports/{code}/export', [ReportController::class, 'export'])->where('code', 'r1|r2|r3');
     });
 
     // Role 3: STUDENT តែប៉ុណ្ណោះ
