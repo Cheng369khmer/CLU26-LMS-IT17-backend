@@ -2,204 +2,215 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use InvalidArgumentException;
 
-/**
- * របាយការណ៍ R1-R3 (ប្រើតារាង books + categories ប៉ុណ្ណោះ)
- *  R1 = បញ្ជីសៀវភៅទាំងអស់ (Inventory)
- *  R2 = សង្ខេបតាមប្រភេទ (By category)
- *  R3 = សៀវភៅជិតអស់ ឬអស់ស្តុក (Low / out of stock)
- *
- * JSON (ទំព័រ Reports) និង CSV (Export) ប្រើទិន្នន័យដូចគ្នាពី run() តែមួយ។
- */
 class ReportService
 {
-    public const CODES = ['r1', 'r2', 'r3'];
+    private const TITLES = [
+        'r1' => ['en' => 'R1 - Book inventory', 'km' => 'R1 - បញ្ជីសៀវភៅ'],
+        'r2' => ['en' => 'R2 - Summary by category', 'km' => 'R2 - សង្ខេបតាមប្រភេទ'],
+        'r3' => ['en' => 'R3 - Low / out of stock (available ≤ :n)', 'km' => 'R3 - ជិតអស់ / អស់ស្តុក (នៅសល់ ≤ :n)'],
+    ];
 
-    public const DEFAULT_THRESHOLD = 1;
+    private const LABELS = [
+        'en' => [
+            'isbn' => 'ISBN', 'title' => 'Title', 'author' => 'Author', 'category' => 'Category',
+            'titles' => 'Titles', 'total_copies' => 'Total', 'available_copies' => 'Available',
+            'on_loan' => 'On loan', 'status' => 'Status',
+            's_titles' => 'Titles', 's_copies' => 'Total copies', 's_available' => 'Available',
+            's_categories' => 'Categories', 's_flagged' => 'Books flagged',
+            's_out' => 'Out of stock', 's_low' => 'Low stock', 'none' => 'Uncategorized',
+        ],
+        'km' => [
+            'isbn' => 'ISBN', 'title' => 'ចំណងជើង', 'author' => 'អ្នកនិពន្ធ', 'category' => 'ប្រភេទ',
+            'titles' => 'ចំណងជើង', 'total_copies' => 'សរុប', 'available_copies' => 'នៅទំនេរ',
+            'on_loan' => 'កំពុងខ្ចី', 'status' => 'ស្ថានភាព',
+            's_titles' => 'ចំណងជើង', 's_copies' => 'ចំនួនក្បាលសរុប', 's_available' => 'នៅទំនេរ',
+            's_categories' => 'ប្រភេទ', 's_flagged' => 'សៀវភៅត្រូវតាមដាន',
+            's_out' => 'អស់ស្តុក', 's_low' => 'ជិតអស់', 'none' => 'មិនមានប្រភេទ',
+        ],
+    ];
 
-    /**
-     * @param  array{lang?: string, threshold?: int|string|null}  $filters
-     * @return array{code: string, title: string, columns: array<int, array{key: string, label: string}>, rows: array<int, array<string, mixed>>, summary: array<int, array{label: string, value: int|string}>, generated_at: string}
-     */
-    public function run(string $code, array $filters = []): array
+    private const NUMERIC = ['titles', 'total_copies', 'available_copies', 'on_loan'];
+
+    public function build(string $code, array $p): array
     {
-        $code = strtolower($code);
-        $km = ($filters['lang'] ?? 'en') === 'km';
+        $lang = $p['lang'] ?? 'en';
+        $n = (int) ($p['threshold'] ?? 1);
+        $l = self::LABELS[$lang];
 
-        $report = match ($code) {
-            'r1' => $this->r1($km),
-            'r2' => $this->r2($km),
-            'r3' => $this->r3($km, $this->threshold($filters['threshold'] ?? null)),
-            default => throw new InvalidArgumentException("Unknown report: {$code}"),
+        [$keys, $rows, $summary] = match ($code) {
+            'r1' => $this->inventory($p, $l),
+            'r2' => $this->byCategory($p, $l),
+            'r3' => $this->lowStock($p, $l, $n),
         };
 
-        return ['code' => $code] + $report + ['generated_at' => now()->format('Y-m-d H:i')];
-    }
-
-    /* ---------------- R1: Book inventory ---------------- */
-    private function r1(bool $km): array
-    {
-        $rows = $this->baseQuery()
-            ->orderBy('b.title')
-            ->get()
-            ->map(fn ($b) => [
-                'isbn' => $b->isbn ?? '',
-                'title' => $b->title,
-                'author' => $b->author ?? '',
-                'category' => $this->categoryName($b, $km),
-                'total_copies' => (int) $b->total_copies,
-                'available_copies' => (int) $b->available_copies,
-                'on_loan' => max((int) $b->total_copies - (int) $b->available_copies, 0),
-            ])
-            ->values()
-            ->all();
-
-        return [
-            'title' => $km ? 'R1 - បញ្ជីសៀវភៅទាំងអស់' : 'R1 - Book inventory',
-            'columns' => [
-                $this->col('isbn', 'ISBN', 'ISBN', $km),
-                $this->col('title', 'Title', 'ចំណងជើង', $km),
-                $this->col('author', 'Author', 'អ្នកនិពន្ធ', $km),
-                $this->col('category', 'Category', 'ប្រភេទ', $km),
-                $this->col('total_copies', 'Total', 'សរុប', $km),
-                $this->col('available_copies', 'Available', 'នៅសល់', $km),
-                $this->col('on_loan', 'On loan', 'កំពុងខ្ចី', $km),
-            ],
-            'rows' => $rows,
-            'summary' => $this->totals($rows, $km),
-        ];
-    }
-
-    /* ---------------- R2: By category ---------------- */
-    private function r2(bool $km): array
-    {
-        $groups = [];
-        foreach ($this->baseQuery()->get() as $b) {
-            $name = $this->categoryName($b, $km);
-            $g = &$groups[$name];
-            $g ??= ['category' => $name, 'titles' => 0, 'total_copies' => 0, 'available_copies' => 0, 'on_loan' => 0];
-            $g['titles']++;
-            $g['total_copies'] += (int) $b->total_copies;
-            $g['available_copies'] += (int) $b->available_copies;
-            $g['on_loan'] += max((int) $b->total_copies - (int) $b->available_copies, 0);
-            unset($g);
+        // Only sort by a column that this report really has.
+        if (in_array($p['sort'] ?? null, $keys, true)) {
+            $rows = $rows->sortBy($p['sort'], SORT_NATURAL | SORT_FLAG_CASE, ($p['dir'] ?? 'asc') === 'desc');
         }
 
-        ksort($groups);
-        $rows = array_values($groups);
-
         return [
-            'title' => $km ? 'R2 - សង្ខេបតាមប្រភេទ' : 'R2 - Summary by category',
-            'columns' => [
-                $this->col('category', 'Category', 'ប្រភេទ', $km),
-                $this->col('titles', 'Titles', 'ចំណងជើង', $km),
-                $this->col('total_copies', 'Total', 'សរុប', $km),
-                $this->col('available_copies', 'Available', 'នៅសល់', $km),
-                $this->col('on_loan', 'On loan', 'កំពុងខ្ចី', $km),
-            ],
-            'rows' => $rows,
-            'summary' => [
-                ['label' => $km ? 'ប្រភេទ' : 'Categories', 'value' => count($rows)],
-                ['label' => $km ? 'ចំណងជើង' : 'Titles', 'value' => array_sum(array_column($rows, 'titles'))],
-                ['label' => $km ? 'ចំនួនសរុប' : 'Total copies', 'value' => array_sum(array_column($rows, 'total_copies'))],
-            ],
+            'code' => $code,
+            'title' => str_replace(':n', (string) $n, self::TITLES[$code][$lang]),
+            'generated_at' => now('Asia/Phnom_Penh')->format('Y/m/d H:i'),
+            'summary' => $summary,
+            'columns' => array_map(fn ($k) => [
+                'key' => $k,
+                'label' => $l[$k],
+                'num' => in_array($k, self::NUMERIC, true),
+            ], $keys),
+            'rows' => $rows->values()->all(),
         ];
     }
 
-    /* ---------------- R3: Low / out of stock ---------------- */
-    private function r3(bool $km, int $threshold): array
+    /** Category list. Without a language (the dropdown) it shows both names. */
+    public function categories(?string $lang = null): Collection
     {
-        $rows = $this->baseQuery()
-            ->where('b.available_copies', '<=', $threshold)
-            ->orderBy('b.available_copies')
-            ->orderBy('b.title')
-            ->get()
-            ->map(fn ($b) => [
-                'isbn' => $b->isbn ?? '',
-                'title' => $b->title,
-                'category' => $this->categoryName($b, $km),
-                'total_copies' => (int) $b->total_copies,
-                'available_copies' => (int) $b->available_copies,
-                'stock_status' => (int) $b->available_copies <= 0
-                    ? ($km ? 'អស់ស្តុក' : 'Out of stock')
-                    : ($km ? 'ជិតអស់' : 'Low stock'),
-            ])
-            ->values()
-            ->all();
-
-        $out = count(array_filter($rows, fn ($r) => $r['available_copies'] <= 0));
-
-        return [
-            'title' => ($km ? 'R3 - សៀវភៅជិតអស់ ឬអស់ស្តុក' : 'R3 - Low / out of stock')
-                . ' (' . ($km ? 'នៅសល់ ≤ ' : 'available ≤ ') . $threshold . ')',
-            'columns' => [
-                $this->col('isbn', 'ISBN', 'ISBN', $km),
-                $this->col('title', 'Title', 'ចំណងជើង', $km),
-                $this->col('category', 'Category', 'ប្រភេទ', $km),
-                $this->col('total_copies', 'Total', 'សរុប', $km),
-                $this->col('available_copies', 'Available', 'នៅសល់', $km),
-                $this->col('stock_status', 'Status', 'ស្ថានភាព', $km),
-            ],
-            'rows' => $rows,
-            'summary' => [
-                ['label' => $km ? 'សៀវភៅដែលត្រូវតាមដាន' : 'Books flagged', 'value' => count($rows)],
-                ['label' => $km ? 'អស់ស្តុក' : 'Out of stock', 'value' => $out],
-                ['label' => $km ? 'ជិតអស់' : 'Low stock', 'value' => count($rows) - $out],
-            ],
-        ];
+        return DB::table('categories')
+            ->when($this->softDeletes('categories'), fn ($q) => $q->whereNull('deleted_at'))
+            ->orderBy('name_en')
+            ->get(['id', 'name_en', 'name_kh'])
+            ->map(fn ($c) => [
+                'id' => $c->id,
+                'name' => match (true) {
+                    blank($c->name_kh) => $c->name_en,
+                    $lang === 'km' => $c->name_kh,
+                    $lang === 'en' => $c->name_en,
+                    default => "{$c->name_kh} ({$c->name_en})",
+                },
+            ]);
     }
 
-    /* ---------------- Helpers ---------------- */
-    private function baseQuery()
+    /** True when the table has a deleted_at column (soft deletes). Checked once per request. */
+    private function softDeletes(string $table): bool
     {
+        static $cache = [];
+
+        return $cache[$table] ??= Schema::hasColumn($table, 'deleted_at');
+    }
+
+    /** One row per book. Copy counts come from the books table. */
+    private function books(array $p, array $l, bool $search = true): Collection
+    {
+        $category = ($p['lang'] ?? 'en') === 'km'
+            ? "COALESCE(NULLIF(c.name_kh, ''), NULLIF(c.name_en, ''))"
+            : "COALESCE(NULLIF(c.name_en, ''), NULLIF(c.name_kh, ''))";
+
         $q = DB::table('books as b')
-            ->leftJoin('categories as c', 'c.id', '=', 'b.category_id')
-            ->select('b.id', 'b.isbn', 'b.title', 'b.total_copies', 'b.available_copies',
-                'c.name_en as category_en', 'c.name_kh as category_kh');
+            ->leftJoin('categories as c', function ($j) {
+                $j->on('c.id', '=', 'b.category_id');
+                if ($this->softDeletes('categories')) {
+                    $j->whereNull('c.deleted_at');
+                }
+            })
+            ->orderBy('b.title')
+            ->select('b.isbn', 'b.title', 'b.author', 'b.category_id', 'b.total_copies', 'b.available_copies')
+            ->selectRaw("$category as category");
 
-        // Column ទាំងនេះបន្ថែមដោយ migration ក្រោយ ដូច្នេះពិនិត្យមុនប្រើ
-        if (Schema::hasColumn('books', 'author')) {
-            $q->addSelect('b.author');
+        if ($this->softDeletes('books')) {
+            $q->whereNull('b.deleted_at');
         }
 
-        return $q;
-    }
-
-    private function categoryName(object $row, bool $km): string
-    {
-        $kh = trim((string) ($row->category_kh ?? ''));
-        $en = trim((string) ($row->category_en ?? ''));
-
-        if ($km && $kh !== '') {
-            return $kh;
+        if (! empty($p['category_id'])) {
+            $q->where('b.category_id', $p['category_id']);
         }
 
-        return $en !== '' ? $en : ($kh !== '' ? $kh : ($km ? 'គ្មានប្រភេទ' : 'Uncategorized'));
+        if ($search && filled($p['q'] ?? null)) {
+            $like = '%' . addcslashes(mb_strtolower($p['q']), '%_\\') . '%';
+            $q->where(function ($w) use ($like) {
+                foreach (['b.title', 'b.isbn', 'b.author'] as $col) {
+                    $w->orWhereRaw("LOWER($col) LIKE ?", [$like]);
+                }
+            });
+        }
+
+        return $q->get()->map(fn ($r) => [
+            'isbn' => $r->isbn,
+            'title' => $r->title,
+            'author' => $r->author,
+            // A book whose category was deleted counts as uncategorized, so R2 adds up to R1.
+            'category_id' => $r->category === null ? null : $r->category_id,
+            'category' => $r->category ?? $l['none'],
+            'total_copies' => (int) $r->total_copies,
+            'available_copies' => (int) $r->available_copies,
+            'on_loan' => max(0, (int) $r->total_copies - (int) $r->available_copies),
+        ]);
     }
 
-    private function col(string $key, string $en, string $kh, bool $km): array
+    private function inventory(array $p, array $l): array
     {
-        return ['key' => $key, 'label' => $km ? $kh : $en];
-    }
+        $rows = $this->books($p, $l);
 
-    private function totals(array $rows, bool $km): array
-    {
         return [
-            ['label' => $km ? 'ចំណងជើង' : 'Titles', 'value' => count($rows)],
-            ['label' => $km ? 'ចំនួនសរុប' : 'Total copies', 'value' => array_sum(array_column($rows, 'total_copies'))],
-            ['label' => $km ? 'នៅសល់' : 'Available', 'value' => array_sum(array_column($rows, 'available_copies'))],
+            ['isbn', 'title', 'author', 'category', 'total_copies', 'available_copies', 'on_loan'],
+            $rows,
+            [
+                ['label' => $l['s_titles'], 'value' => $rows->count()],
+                ['label' => $l['s_copies'], 'value' => $rows->sum('total_copies')],
+                ['label' => $l['s_available'], 'value' => $rows->sum('available_copies')],
+            ],
         ];
     }
 
-    private function threshold(mixed $value): int
+    private function byCategory(array $p, array $l): array
     {
-        if ($value === null || $value === '' || ! is_numeric($value)) {
-            return self::DEFAULT_THRESHOLD;
+        $grouped = $this->books($p, $l, false)->groupBy(fn ($b) => $b['category_id'] ?? 0);
+
+        // Include categories that have no books yet.
+        $cats = $this->categories($p['lang'] ?? 'en')->pluck('name', 'id');
+        if (! empty($p['category_id'])) {
+            $cats = $cats->only([$p['category_id']]);
+        } elseif ($grouped->has(0)) {
+            $cats->put(0, $l['none']);
         }
 
-        return max(0, min((int) $value, 1000));
+        $rows = $cats->map(function ($name, $id) use ($grouped) {
+            $books = $grouped->get($id, collect());
+
+            return [
+                'category' => $name,
+                'titles' => $books->count(),
+                'total_copies' => $books->sum('total_copies'),
+                'available_copies' => $books->sum('available_copies'),
+                'on_loan' => $books->sum('on_loan'),
+            ];
+        })->values();
+
+        if (filled($p['q'] ?? null)) {
+            $rows = $rows->filter(fn ($r) => mb_stripos($r['category'], $p['q']) !== false);
+        }
+
+        return [
+            ['category', 'titles', 'total_copies', 'available_copies', 'on_loan'],
+            $rows,
+            [
+                ['label' => $l['s_categories'], 'value' => $rows->count()],
+                ['label' => $l['s_titles'], 'value' => $rows->sum('titles')],
+                ['label' => $l['s_copies'], 'value' => $rows->sum('total_copies')],
+            ],
+        ];
+    }
+
+    private function lowStock(array $p, array $l, int $n): array
+    {
+        $rows = $this->books($p, $l)
+            ->filter(fn ($b) => $b['available_copies'] <= $n)
+            ->map(fn ($b) => $b + [
+                'status' => $b['available_copies'] === 0 ? $l['s_out'] : $l['s_low'],
+                'status_code' => $b['available_copies'] === 0 ? 'out' : 'low',
+            ]);
+
+        return [
+            ['isbn', 'title', 'category', 'total_copies', 'available_copies', 'status'],
+            $rows,
+            [
+                ['label' => $l['s_flagged'], 'value' => $rows->count()],
+                ['label' => $l['s_out'], 'value' => $rows->where('status_code', 'out')->count()],
+                ['label' => $l['s_low'], 'value' => $rows->where('status_code', 'low')->count()],
+            ],
+        ];
     }
 }

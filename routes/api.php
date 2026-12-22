@@ -84,9 +84,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/circulation/issue', [CirculationController::class, 'issue']);
         Route::post('/circulation/return', [CirculationController::class, 'returnBook']);
 
-        // របាយការណ៍ R1-R3 (មើល JSON + Export CSV)
+        // របាយការណ៍ R1-R3 (មើល JSON + Export CSV / PDF)
+        Route::get('/reports/categories', [ReportController::class, 'categories']);
         Route::get('/reports/{code}', [ReportController::class, 'show'])->where('code', 'r1|r2|r3');
-        Route::get('/reports/{code}/export', [ReportController::class, 'export'])->where('code', 'r1|r2|r3');
+        Route::get('/reports/{code}/csv', [ReportController::class, 'csv'])->where('code', 'r1|r2|r3');
+        Route::get('/reports/{code}/pdf', [ReportController::class, 'pdf'])->where('code', 'r1|r2|r3');
     });
 
     // Role 3: STUDENT តែប៉ុណ្ណោះ
