@@ -12,8 +12,17 @@ class StudentPortalController extends Controller
 {
     public function myLoans(Request $request): JsonResponse
     {
-        // រក្សាកូដ myLoans() ដែលមានស្រាប់របស់អ្នក
-        return response()->json(['success' => true, 'data' => []]);
+        $loans = DB::table('loans as l')
+            ->join('book_copies as c', 'c.id', '=', 'l.copy_id')
+            ->join('books as b', 'b.id', '=', 'c.book_id')
+            ->where('l.user_id', $request->user()->id)
+            ->orderByDesc('l.loan_date')
+            ->get([
+                'l.id', 'b.id as book_id', 'b.title', 'b.isbn',
+                'l.loan_date', 'l.due_date', 'l.return_date', 'l.status', 'l.renew_count',
+            ]);
+
+        return response()->json(['success' => true, 'data' => $loans]);
     }
 
     public function reserveBook(Request $request): JsonResponse
@@ -33,7 +42,7 @@ class StudentPortalController extends Controller
                 $exists = DB::table('reservations')
                     ->where('user_id', $user->id)
                     ->where('book_id', $book->id)
-                    ->whereIn('status', ['pending', 'reserved'])
+                    ->whereIn('status', ['waiting', 'ready'])
                     ->exists();
 
                 if ($exists) {
@@ -43,7 +52,7 @@ class StudentPortalController extends Controller
                 $id = DB::table('reservations')->insertGetId([
                     'user_id' => $user->id,
                     'book_id' => $book->id,
-                    'status' => 'pending',
+                    'status' => 'waiting',
                     'created_at' => now(),
                 ]);
 
@@ -53,7 +62,7 @@ class StudentPortalController extends Controller
                         'id' => $id,
                         'user_id' => $user->id,
                         'book_id' => $book->id,
-                        'status' => 'pending',
+                        'status' => 'waiting',
                     ],
                 ];
             }

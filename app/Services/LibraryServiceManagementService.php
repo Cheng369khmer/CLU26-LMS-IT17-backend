@@ -265,7 +265,7 @@ class LibraryServiceManagementService
 
     private function writeAuditLog(int $userId, string $action): void
     {
-        if (!Schema::hasTable('audit_logs')) {
+        if (!Schema::hasTable('activity_logs')) {
             return;
         }
 
@@ -274,9 +274,9 @@ class LibraryServiceManagementService
             'action' => $action,
         ];
 
-        if (Schema::hasColumn('audit_logs', 'created_at')) $payload['created_at'] = now();
-        if (Schema::hasColumn('audit_logs', 'updated_at')) $payload['updated_at'] = now();
+        if (Schema::hasColumn('activity_logs', 'created_at')) $payload['created_at'] = now();
+        if (Schema::hasColumn('activity_logs', 'updated_at')) $payload['updated_at'] = now();
 
-        DB::table('audit_logs')->insert($payload);
+        DB::table('activity_logs')->insert(array_intersect_key($payload, array_flip(Schema::getColumnListing('activity_logs'))));
     }
 }

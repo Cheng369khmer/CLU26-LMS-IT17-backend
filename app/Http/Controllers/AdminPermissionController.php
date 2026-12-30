@@ -64,6 +64,7 @@ class AdminPermissionController extends Controller
             'success' => true,
             'data' => [
                 'modules' => self::MODULES,
+                'counts' => DB::table('users')->selectRaw('role_id, COUNT(*) as total')->groupBy('role_id')->pluck('total', 'role_id'),
                 'roles' => $rolesMatrix,
                 'workflows' => [
                     'admin' => ['user_management', 'roles_permissions', 'announcements', 'system_settings'],
