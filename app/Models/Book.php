@@ -22,11 +22,16 @@ class Book extends Model
         'total_copies',
         'available_copies',
         'shelf_location',
+        'language',
+        'pages',
+        'edition',
+        'is_borrowable',
     ];
 
     protected $casts = [
         'total_copies' => 'integer',
         'available_copies' => 'integer',
+        'is_borrowable' => 'boolean',
     ];
 
     public function category(): BelongsTo

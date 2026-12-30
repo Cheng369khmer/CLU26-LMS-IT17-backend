@@ -1242,3 +1242,66 @@ curl -s $BASE/pages | head -c 300
 **Branches / PRs**
 -
 ```
+
+# CLU26-LMS-IT17 — Backend
+
+REST API សម្រាប់ប្រព័ន្ធគ្រប់គ្រងបណ្ណាល័យ សាកលវិទ្យាល័យចេនឡា។
+
+- **Stack:** Laravel 13, Sanctum (token), MySQL/MariaDB
+- **Frontend repo:** https://github.com/Cheng369khmer/CLU26-LMS-IT17-frontend
+- **Author:** MR. SOKHOM THANGCHENG · **Updated:** 30 Dec 2026
+
+## Requirements
+
+PHP 8.3+, Composer, MySQL/MariaDB។ Export PDF ត្រូវការ Node.js និង Chrome (Puppeteer)។
+
+## Setup
+
+```powershell
+composer install
+Copy-Item .env.example .env   # ធ្វើតែពេលមិនទាន់មាន .env
+php artisan key:generate      # ការដំឡើងថ្មីប៉ុណ្ណោះ
+php artisan migrate
+php artisan serve             # http://localhost:8000
+```
+
+`.env` (`.env.example` ដាក់ sqlite ជាលំនាំដើម ត្រូវប្ដូរ)៖
+
+```dotenv
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=your_database
+DB_USERNAME=your_user
+DB_PASSWORD=your_password
+```
+
+- គណនី Admin ដំបូង៖ មើល `database/sql/create_admin.sql`
+- Upload សៀវភៅឌីជីថល៖ ក្នុង `php.ini` ដាក់ `upload_max_filesize=50M`, `post_max_size=55M`
+- កុំ commit `.env`; ក្នុង production ដាក់ `APP_DEBUG=false`
+
+## API
+
+| Prefix | អ្នកប្រើ | ឧទាហរណ៍ |
+|---|---|---|
+| `/api/login` | ទាំងអស់ | កំណត់ចំនួនដងសាក និងកត់ Login History |
+| `/api/admin` | Admin | users, permissions, audit-logs, login-history, settings, announcements, backups |
+| `/api/staff` | Admin, Librarian | books, circulation, students, fines, reports, digital-books |
+| `/api/student` | Student | my-loans, reservations, fines, password |
+| `/api/notifications` | អ្នកបាន login | ប្រកាសដែលបាន Publish |
+
+បញ្ជីពេញ៖ `php artisan route:list --path=api`
+
+## Backup / Restore
+
+- File រក្សាក្នុង disk ឯកជន (`backups/`) ហើយមានព័ត៌មានផ្ទាល់ខ្លួន និង password hash កុំចែកចាយ
+- Restore ត្រូវបញ្ជាក់ពាក្យសម្ងាត់ Admin ហើយរក្សាច្បាប់ចម្លងសុវត្ថិភាពជាមុន
+- មិនរួមបញ្ចូល logs, រូបក្រប និង file ដែល upload
+
+## Test
+
+```powershell
+php artisan test
+```
+
+Test ប្រើ database សាកល្បង មិនប៉ះទិន្នន័យពិត។

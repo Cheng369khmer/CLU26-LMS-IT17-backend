@@ -20,7 +20,7 @@ class RoleMiddlewareTest extends TestCase
 
     public function test_suspended_user_is_blocked_with_403(): void
     {
-        $suspended = User::factory()->create(['role' => 'student', 'status' => 'suspended']);
+        $suspended = User::factory()->create(['role_id' => 3, 'status' => 'locked']);
         Sanctum::actingAs($suspended);
 
         $this->getJson('/api/student/my-loans')->assertStatus(403);
@@ -28,7 +28,7 @@ class RoleMiddlewareTest extends TestCase
 
     public function test_student_role_permissions(): void
     {
-        $student = User::factory()->create(['role' => 'student', 'status' => 'active']);
+        $student = User::factory()->create(['role_id' => 3, 'status' => 'active']);
         Sanctum::actingAs($student);
 
         $this->getJson('/api/student/my-loans')->assertStatus(200);
@@ -38,7 +38,7 @@ class RoleMiddlewareTest extends TestCase
 
     public function test_librarian_role_permissions(): void
     {
-        $librarian = User::factory()->create(['role' => 'librarian', 'status' => 'active']);
+        $librarian = User::factory()->create(['role_id' => 2, 'status' => 'active']);
         Sanctum::actingAs($librarian);
 
         $this->getJson('/api/staff/books')->assertStatus(200);
@@ -48,7 +48,7 @@ class RoleMiddlewareTest extends TestCase
 
     public function test_admin_role_permissions(): void
     {
-        $admin = User::factory()->create(['role' => 'admin', 'status' => 'active']);
+        $admin = User::factory()->create(['role_id' => 1, 'status' => 'active']);
         Sanctum::actingAs($admin);
 
         $this->getJson('/api/admin/users')->assertStatus(200);

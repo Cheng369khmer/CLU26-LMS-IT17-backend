@@ -32,6 +32,10 @@ class BookResource extends JsonResource
                 ];
             }),
             'publisher' => $this->publisher ?? null,
+            'language' => $this->language,
+            'pages' => $this->pages,
+            'edition' => $this->edition,
+            'is_borrowable' => (bool) ($this->is_borrowable ?? true),
             'published_year' => $this->published_year ?? null,
             'description' => $this->description ?? null,
             'shelf_location' => $this->shelf_location ?? null,

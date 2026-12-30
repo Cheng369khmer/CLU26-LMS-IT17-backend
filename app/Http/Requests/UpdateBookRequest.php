@@ -12,16 +12,25 @@ class UpdateBookRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $this->merge(['isbn' => preg_replace('/[\s-]/', '', (string) $this->input('isbn'))]);
+    }
+
     public function rules(): array
     {
         $bookParam = $this->route('book');
         $bookId = is_object($bookParam) ? $bookParam->id : $bookParam;
 
         return [
-            'isbn' => ['required', 'string', 'max:32', Rule::unique('books', 'isbn')->ignore($bookId)],
+            'isbn' => ['required', 'digits:13', Rule::unique('books', 'isbn')->ignore($bookId)],
             'title' => ['required', 'string', 'max:255'],
             'author' => ['required', 'string', 'max:255'],
             'category_id' => ['required', 'integer', 'exists:categories,id'],
+            'language' => ['nullable', 'string', 'max:30'],
+            'pages' => ['nullable', 'integer', 'min:1', 'max:30000'],
+            'edition' => ['nullable', 'string', 'max:30'],
+            'is_borrowable' => ['nullable', 'boolean'],
             'publisher' => ['nullable', 'string', 'max:255'],
             'published_year' => ['nullable', 'integer', 'min:1000', 'max:' . (date('Y') + 1)],
             'description' => ['nullable', 'string', 'max:5000'],

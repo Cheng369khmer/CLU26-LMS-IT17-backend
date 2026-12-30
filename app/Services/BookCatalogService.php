@@ -83,9 +83,10 @@ class BookCatalogService
                     ->whereIn('status', ['borrowed', 'reserved', 'overdue'])
                     ->exists();
             } elseif (Schema::hasTable('loans')) {
-                $hasActiveLoans = DB::table('loans')
-                    ->where('book_id', $book->id)
-                    ->whereNull('returned_at')
+                $hasActiveLoans = DB::table('loans as l')
+                    ->join('book_copies as c', 'c.id', '=', 'l.copy_id')
+                    ->where('c.book_id', $book->id)
+                    ->whereNull('l.return_date')
                     ->exists();
             }
 
@@ -145,6 +146,9 @@ class BookCatalogService
             if (in_array('name_km', $cols, true)) {
                 $row['name_km'] = $nameKm !== '' ? $nameKm : $nameEn;
             }
+            if (in_array('name_kh', $cols, true)) {
+                $row['name_kh'] = $nameKm !== '' ? $nameKm : null;
+            }
             if (in_array('title', $cols, true)) {
                 $row['title'] = $nameEn;
             }
@@ -201,7 +205,7 @@ class BookCatalogService
      */
     private function writeAuditLog(int $userId, string $action): void
     {
-        if (!Schema::hasTable('audit_logs')) {
+        if (!Schema::hasTable('activity_logs')) {
             return;
         }
 
@@ -210,13 +214,13 @@ class BookCatalogService
             'action' => $action,
         ];
 
-        if (Schema::hasColumn('audit_logs', 'created_at')) {
+        if (Schema::hasColumn('activity_logs', 'created_at')) {
             $payload['created_at'] = now();
         }
-        if (Schema::hasColumn('audit_logs', 'updated_at')) {
+        if (Schema::hasColumn('activity_logs', 'updated_at')) {
             $payload['updated_at'] = now();
         }
 
-        DB::table('audit_logs')->insert($payload);
+        DB::table('activity_logs')->insert(array_intersect_key($payload, array_flip(Schema::getColumnListing('activity_logs'))));
     }
 }
