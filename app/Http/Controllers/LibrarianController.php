@@ -101,12 +101,16 @@ class LibrarianController extends Controller
             'title' => 'required|string|max:255',
             'access_level' => 'required|in:public,members',
             'file' => 'required|file|mimes:pdf,epub|max:51200',
+            'cover_image' => 'nullable|image|mimes:jpg,jpeg,png|max:5120',
         ]);
         $file = $request->file('file');
         // Private disk: the file is only reachable through the download route.
         $path = $file->store('digital-books', 'local');
 
+        $cover = $request->file('cover_image')?->store('books/covers', 'public');
+
         DB::table('digital_books')->insert([
+            'cover_url' => $cover ? asset('storage/' . $cover) : null,
             'title' => $data['title'], 'access_level' => $data['access_level'], 'file_url' => $path,
             'file_type' => strtolower($file->getClientOriginalExtension()) === 'epub' ? 'epub' : 'pdf',
         ]);
