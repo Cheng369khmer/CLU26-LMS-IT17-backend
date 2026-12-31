@@ -46,7 +46,7 @@ Route::middleware('throttle:60,1')->group(function () {
 | 2. Protected Routes (ត្រូវការ Header: Authorization: Bearer <token>)
 |--------------------------------------------------------------------------
 */
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', \App\Http\Middleware\LogActivity::class])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
     Route::get('/user', function (Request $request) {
@@ -63,7 +63,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/users/{user}', [AdminUserController::class, 'show']);
         Route::put('/users/{user}', [AdminUserController::class, 'update']);
 
-        // ម៉ាទ្រីសសិទ្ធិ (Role & Permission Matrix)
+        // តួនាទី និងការអនុញ្ញាត (Role & Permission Matrix)
         Route::get('/permissions', [AdminPermissionController::class, 'index']);
         Route::put('/permissions', [AdminPermissionController::class, 'update']);
 
@@ -102,6 +102,16 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/circulation/renew', [CirculationController::class, 'renew']);
         Route::get('/circulation/options', [CirculationController::class, 'options']);
         Route::get('/circulation/loans', [CirculationController::class, 'loans']);
+        Route::get('/borrow-requests', [\App\Http\Controllers\BorrowRequestController::class, 'pending']);
+        Route::get('/reservations', [\App\Http\Controllers\BorrowRequestController::class, 'reservations']);
+        Route::get('/return-requests', [\App\Http\Controllers\BorrowRequestController::class, 'returnRequests']);
+        Route::get('/borrow-standing', [\App\Http\Controllers\BorrowRequestController::class, 'standing']);
+        Route::post('/students/{id}/block', [\App\Http\Controllers\BorrowRequestController::class, 'block'])->whereNumber('id');
+        Route::post('/students/{id}/unblock', [\App\Http\Controllers\BorrowRequestController::class, 'unblock'])->whereNumber('id');
+        Route::post('/reservations/{id}/approve', [\App\Http\Controllers\BorrowRequestController::class, 'approveReservation'])->whereNumber('id');
+        Route::post('/reservations/{id}/reject', [\App\Http\Controllers\BorrowRequestController::class, 'rejectReservation'])->whereNumber('id');
+        Route::post('/borrow-requests/{id}/approve', [\App\Http\Controllers\BorrowRequestController::class, 'approve'])->whereNumber('id');
+        Route::post('/borrow-requests/{id}/reject', [\App\Http\Controllers\BorrowRequestController::class, 'reject'])->whereNumber('id');
 
         // គ្រប់គ្រងប្រភេទ (ប្រើក្នុងរបាយការណ៍ R2)
         Route::get('/categories-manage', [CategoryController::class, 'index']);
@@ -136,6 +146,11 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Role 3: STUDENT តែប៉ុណ្ណោះ
     Route::middleware('role:student')->prefix('student')->group(function () {
+        Route::get('/borrow-requests', [\App\Http\Controllers\BorrowRequestController::class, 'mine']);
+        Route::get('/return-requests', [\App\Http\Controllers\BorrowRequestController::class, 'myReturnRequests']);
+        Route::post('/loans/{id}/return-request', [\App\Http\Controllers\BorrowRequestController::class, 'requestReturn'])->whereNumber('id');
+        Route::post('/borrow-requests', [\App\Http\Controllers\BorrowRequestController::class, 'store']);
+        Route::delete('/borrow-requests/{id}', [\App\Http\Controllers\BorrowRequestController::class, 'cancel'])->whereNumber('id');
         Route::get('/my-loans', [StudentPortalController::class, 'myLoans']);
         Route::post('/reservations', [StudentPortalController::class, 'reserveBook']);
         Route::get('/reservations', [\App\Http\Controllers\PortalController::class, 'reservations']);

@@ -19,7 +19,7 @@ class PortalController extends Controller
     {
         return $this->ok(DB::table('reservations as x')->join('books as b', 'b.id', '=', 'x.book_id')
             ->where('x.user_id', $r->user()->id)->orderByDesc('x.id')
-            ->get(['x.id', 'b.title', 'x.status', 'x.created_at']));
+            ->get(['x.id', 'b.title', 'x.status', 'x.created_at', 'x.reject_reason']));
     }
 
     public function cancel(Request $r, int $id)
@@ -120,7 +120,7 @@ class PortalController extends Controller
     }
 
     private const BACKUP_TABLES = ['roles', 'users', 'students', 'categories', 'authors', 'books', 'book_authors',
-        'book_copies', 'loans', 'fines', 'reservations', 'settings', 'announcements', 'digital_books'];
+        'book_copies', 'loans', 'fines', 'reservations', 'borrow_requests', 'settings', 'announcements', 'digital_books'];
 
     private function writeBackup(string $suffix = ''): void
     {

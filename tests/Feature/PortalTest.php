@@ -41,6 +41,13 @@ class PortalTest extends TestCase
         $this->postJson('/api/staff/books', ['title' => 'T', 'author' => 'A', 'isbn' => '9780132350884', 'total_copies' => 1,
             'category_id' => \Illuminate\Support\Facades\DB::table('categories')->insertGetId(['name_en' => 'C', 'slug' => 'c'])])->assertCreated();
         $this->assertDatabaseHas('activity_logs', ['user_id' => $admin->id]);
+        $book = \Illuminate\Support\Facades\DB::table('books')->value('id');
+        $res = \Illuminate\Support\Facades\DB::table('reservations')->insertGetId(['user_id' => $student->id, 'book_id' => $book, 'status' => 'waiting']);
+        $this->getJson('/api/staff/reservations')->assertOk()->assertJsonCount(1, 'data');
+        $this->postJson("/api/staff/reservations/$res/approve")->assertSuccessful();
+        $this->assertDatabaseHas('reservations', ['id' => $res, 'status' => 'fulfilled']);
+        $this->assertDatabaseHas('loans', ['user_id' => $student->id]);
+        $this->getJson('/api/staff/borrow-requests')->assertOk();
         $this->getJson('/api/staff/fines?status=paid')->assertOk();
         $this->getJson('/api/staff/circulation/loans?overdue=1')->assertOk();
     }
