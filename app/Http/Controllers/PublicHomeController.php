@@ -168,6 +168,43 @@ class PublicHomeController extends Controller
     }
 
     /**
+     * GET /api/digital-books
+     * បញ្ជីសៀវភៅឌីជីថលពីតារាង digital_books (មិនបង្ហាញ file_url)
+     */
+    public function digitalBooks(Request $request): JsonResponse
+    {
+        $search = trim((string) $request->query('search', ''));
+
+        $books = DB::table('digital_books')
+            ->when($search !== '', fn ($q) => $q->where('title', 'like', "%{$search}%"))
+            ->orderByDesc('id')
+            ->get(['id', 'title', 'cover_url', 'file_type', 'access_level']);
+
+        return response()->json([
+            'success' => true,
+            'books' => $books,
+            'categories' => Category::listForDropdown(),
+        ]);
+    }
+
+    /** បង្ហាញ PDF សម្រាប់អានប៉ុណ្ណោះ ។ សៀវភៅ members ត្រូវ login */
+    public function viewDigitalBook(int $id)
+    {
+        $book = DB::table('digital_books')->where('id', $id)->first();
+        abort_unless($book && $book->file_type === 'pdf', 404, 'File not found.');
+        abort_if($book->access_level !== 'public' && !auth('sanctum')->check(), 401, 'Please log in.');
+
+        $disk = \Illuminate\Support\Facades\Storage::disk('local');
+        abort_unless($disk->exists($book->file_url), 404, 'File not found.');
+
+        return response($disk->get($book->file_url), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline',
+            'Cache-Control' => 'no-store, private',
+        ]);
+    }
+
+    /**
      * GET /api/categories និង GET /api/public/categories
      * ទាញបញ្ជីប្រភេទសៀវភៅទាំងអស់ និងចំនួនសៀវភៅក្នុងប្រភេទនីមួយៗពី MySQL
      */

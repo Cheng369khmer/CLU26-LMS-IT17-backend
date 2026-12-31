@@ -36,7 +36,8 @@ Route::middleware('throttle:60,1')->group(function () {
     Route::get('/books/{id}', [PublicHomeController::class, 'show'])->whereNumber('id');
     Route::get('/public/books', [PublicHomeController::class, 'books']);
     Route::get('/physical-books', [PublicHomeController::class, 'books']);
-    Route::get('/digital-books', [PublicHomeController::class, 'books']);
+    Route::get('/digital-books', [PublicHomeController::class, 'digitalBooks']);
+    Route::get('/digital-books/{id}/view', [PublicHomeController::class, 'viewDigitalBook'])->whereNumber('id');
     Route::get('/categories', [PublicHomeController::class, 'categories']);
     Route::get('/public/categories', [PublicHomeController::class, 'categories']);
 });
