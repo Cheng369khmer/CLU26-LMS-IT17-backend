@@ -70,10 +70,7 @@ class CirculationController extends Controller
             abort_if($open >= $this->setting('max_books_per_student', 3), 422,
                 $this->msg('This student has reached the borrowing limit.', 'និស្សិតនេះខ្ចីដល់ចំនួនកំណត់ហើយ។'));
 
-            $unpaid = (float) DB::table('fines')->where('user_id', $student->id)->where('status', 'unpaid')->sum('amount');
-            $limit = $this->setting('max_unpaid_fine', 200000);
-            abort_if($limit > 0 && $unpaid >= $limit, 422,
-                $this->msg('Unpaid fines are too high.', 'ប្រាក់ពិន័យមិនទាន់បង់លើសកំណត់។'));
+            \App\Services\BorrowStanding::check((int) $student->id);
 
             $book = $this->books()->where('id', $p['book_id'])->lockForUpdate()->first();
             abort_unless($book && $book->available_copies > 0, 422,
